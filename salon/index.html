@@ -489,7 +489,7 @@ const rd=()=>S&&S.rounds.length?S.rounds[S.rounds.length-1]:[];
 const hash=s=>{let h=7;for(const c of String(s))h=(h*31+c.charCodeAt(0))%100003;return h};
 const mine=()=>{const L=rd(),t=L.findIndex(x=>x.w===me.id||x.b===me.id);if(t<0||!L[t].b)return null;return{t,x:L[t].w===me.id?'w':'b',pr:L[t],g:games.get(t)}};
 const rs=r=>r==='½-½'?'0.5-0.5':r||'';
-const left=(g,i)=>{const pr=rd()[g.t],stop=pr&&pr.res||status(g).over;if(stop||(g.prs%2)!==i)return Math.max(0,g.c[i]);return Math.max(0,g.c[i]-Math.max(0,hostNow()-g.at))};
+const left=(g,i)=>{const pr=rd()[g.t],stop=pr&&pr.res||status(g).over;if(pr&&pr.res&&g.lv)return pr.why&&pr.why.startsWith('Süre bitti')&&g.prs%2===i?0:g.lv[i];if(stop||(g.prs%2)!==i)return Math.max(0,g.c[i]);return Math.max(0,g.c[i]-Math.max(0,hostNow()-g.at))};
 const tm=ms=>{const s=ms/1000;return s<10&&s>0?s.toFixed(1).padStart(4,'0'):String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0')};
 let toT;const toast=m=>{$('toast').textContent=m;$('toast').hidden=false;clearTimeout(toT);toT=setTimeout(()=>$('toast').hidden=true,3200)};
 let ac;const snd=k=>{if(muted)return;try{ac=ac||new(window.AudioContext||webkitAudioContext)();const t=ac.currentTime;if(k==='win'){[523,659,784,1047,784,1047].forEach((f,i)=>{const g=ac.createGain(),o=ac.createOscillator();o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.001,t+i*.17);g.gain.linearRampToValueAtTime(.25,t+i*.17+.02);g.gain.exponentialRampToValueAtTime(.001,t+i*.17+(i>4?1.2:.3));o.connect(g).connect(ac.destination);o.start(t+i*.17);o.stop(t+i*.17+1.3)});return}const g=ac.createGain(),o=ac.createOscillator();o.type=k==='bell'?'sine':'triangle';o.frequency.setValueAtTime(k==='bell'?880:k==='nag'?640:k==='clk'?420:k==='cap'?150:210,t);if(k!=='bell')o.frequency.exponentialRampToValueAtTime(70,t+.07);g.gain.setValueAtTime(.32,t);g.gain.exponentialRampToValueAtTime(.001,t+(k==='bell'?.7:.09));o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.8)}catch(e){}};
@@ -691,6 +691,7 @@ let k=0;const k_={};setInterval(()=>{k++;if(S&&!curBoot){if(isHost())hostTick();
     if(k%20===0)save();
     if(online()&&k%3===0&&hall.mode==='man'&&!seated){const q=hall.pos(),l=k_.l;if(!l||Math.hypot(l.x-q.x,l.z-q.z)>.2||k%200===0){k_.l=q;net.pub('p/'+me.id,q)}}
     if(online()){const m=mine();if(k%24===0){net.pub('j/'+me.id,{n:me.n});if(m&&!m.pr.res)pubRec(m.g,m.x)}if(isHost()&&k%36===0){S.now=hostNow();net.pub('state',S,true)}if(k%8===0)$('snd').style.outline=net.up()?'':'3px solid #d8283a'}}
+  if(S)for(const g of games.values())if(!rd()[g.t]?.res)g.lv=[left(g,0),left(g,1)];
   if(k%4===0||cur())hallSync()},250);
 addEventListener('pagehide',save);addEventListener('beforeunload',save);
 
