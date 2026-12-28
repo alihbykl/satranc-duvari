@@ -613,11 +613,12 @@ const svg=p=>`<svg viewBox="0 0 45 45" class="${p>0?'wp':'bp'}" aria-hidden="tru
 const AD=['','piyon','at','fil','kale','vezir','şah'];
 function cur(){if(hw)return hw;const m=S&&mine();if(seated&&m)return{g:m.g,x:m.x,t:m.t,pr:m.pr};if(watch!=null&&games.has(watch))return{g:games.get(watch),x:null,t:watch,pr:rd()[watch]};return null}
 /* tahta boyutu: p dikey, l yatay ekran; 1 = en büyük, null = salonla birlikte */
-let flat=false,bz={p:null,l:null};try{const q=JSON.parse(localStorage.getItem('sl_bz'));if(q)bz={p:+q.p||null,l:+q.l||null};else if(localStorage.getItem('sl_flat')==='1')bz={p:1,l:1}}catch(e){}
-const orient=()=>innerWidth<=innerHeight?'p':'l',bzSave=()=>{try{localStorage.setItem('sl_bz',JSON.stringify(bz))}catch(e){}};
+let flat=false,bz={p:null,l:null};const isPh=()=>Math.min(innerWidth,innerHeight)<=520;/* telefonda önceki sürümün kayıtlı boyutu sayılmaz, eski boyutla açılır */
+try{const q=JSON.parse(localStorage.getItem('sl_bz2')||(isPh()?null:localStorage.getItem('sl_bz')));if(q)bz={p:+q.p||null,l:+q.l||null};else if(!isPh()&&localStorage.getItem('sl_flat')==='1')bz={p:1,l:1}}catch(e){}
+const orient=()=>innerWidth<=innerHeight?'p':'l',bzSave=()=>{try{localStorage.setItem('sl_bz2',JSON.stringify(bz))}catch(e){}};
 function lay(c){const W=innerWidth,H=innerHeight,s=$('seat'),k=orient(),cl=(a,b,v)=>Math.max(a,Math.min(b,v)),v=c.old?1:bz[k];let B,V=0,X=0,wide=false;
-  if(k==='p'){const mx=Math.min(W,H-276);B=Math.round(v?cl(Math.min(200,mx),mx,v*mx):Math.min(W-110,.52*H+2,mx));wide=B>W-110;const left=H-B-(wide?258:152);flat=!!c.old||B>=mx-6||left<190;V=flat?0:Math.round(Math.min(.48*H,left-(left>300?110:90)));X=Math.min(W-12,Math.max(B+(wide?0:94),Math.min(W-12,520)));lay.mx=mx}
-  else{const mx=Math.min(H-98,W-350),sp=Math.min(H-150,W*.58-94);B=Math.round(v?cl(Math.min(200,mx),mx,v*mx):Math.min(H-210,W/2-110,mx));if(H<=520&&!v)B=Math.round(Math.min(H-150,W/2-110));flat=!!c.old||B>sp;X=B+94;lay.mx=mx}
+  if(k==='p'){const mx=Math.min(W-8,H-300);B=Math.round(v?cl(Math.min(200,mx),mx,v*mx):Math.min(W-110,.52*H+2,mx));wide=B>W-110;const left=H-B-(wide?258:152);flat=!!c.old||B>=mx-6||left<190;V=flat?0:Math.round(v?Math.min(.48*H,left-(left>300?110:90)):cl(150,.46*H,H-W-128));X=Math.min(W-12,Math.max(B+(wide?0:94),Math.min(W-12,520)));lay.mx=mx}
+  else{const mx=Math.min(H-(H<=520?118:98),W-350),sp=Math.min(H-150,W*.58-94);B=Math.round(v?cl(Math.min(200,mx),mx,v*mx):Math.min(H-210,W/2-110,mx));if(H<=520&&!v)B=Math.round(Math.min(H-150,W/2-110));flat=!!c.old||B>sp;X=B+94;lay.mx=mx}
   s.className=(k==='p'?'po':'la')+(flat?' flat':'')+(wide?' wide':'')+(k==='p'&&B>=W-2?' edge':'');s.style.setProperty('--B',B+'px');s.style.setProperty('--V',V+'px');s.style.setProperty('--X',X+'px');lay.B=B}
 function view3(on){const c=on&&cur();if(c)lay(c);const fl=flat;hall.show(!on||!fl);hall.play(on&&!fl?c.t:null);if(on&&!fl){const r=$('vw').getBoundingClientRect();hall.box(r)}else hall.box(null)}
 addEventListener('resize',()=>{if(!$('seat').hidden)draw()});
