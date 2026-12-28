@@ -51,19 +51,21 @@ button.p{background:var(--g2);color:#fff}button.r{background:var(--red);color:#f
 .seg{display:grid;grid-template-columns:1fr 1fr;background:#e6ece7;border-radius:10px;padding:3px}.seg button{background:none;min-height:44px;font-size:15px}.seg button[aria-pressed=true]{background:#fff;box-shadow:0 1px 3px #0003}
 label{display:grid;gap:3px;font-size:14px}input:not([type=checkbox]),select{height:46px;border:1.5px solid #b7c2ba;border-radius:10px;padding:0 12px;font-size:16px;background:#fff;width:100%}
 label.ck{display:flex;gap:10px;align-items:center;min-height:44px}input[type=checkbox]{width:22px;height:22px;accent-color:var(--g2)}
-.err{color:#b3142a;font-size:14px}.note{font-size:13px;color:#4b5850}
+.lnk{background:none;font-size:14px;font-weight:500;color:#4b5850;text-decoration:underline;min-height:44px}#orgF{display:grid;gap:10px}#orgF button{background:#e6ece7}.err{color:#b3142a;font-size:14px}.note{font-size:13px;color:#4b5850}
 </style>
 <div id="login"><div class="hd"><h1>Satrançligi</h1><p>24 masa, İsviçre sistemi</p></div>
 <form id="lf" autocomplete="off">
  <button type="button" class="p" id="solo">Tek başına dene (botlarla)</button>
  <button type="button" id="resume" hidden>Yarım kalan turnuvaya dön</button>
- <div class="seg"><button type="button" id="mJoin" aria-pressed="true">Turnuvaya gir</button><button type="button" id="mNew" aria-pressed="false">Turnuva kur</button></div>
+ <div class="seg" id="segs" hidden><button type="button" id="mJoin" aria-pressed="true">Turnuvaya gir</button><button type="button" id="mNew" aria-pressed="false">Turnuva kur</button></div>
  <label>Adın<input id="fName" maxlength="18" required></label>
  <label>Turnuva şifresi<input id="fRoom" maxlength="40" required autocapitalize="none" spellcheck="false"></label>
  <label>Kendi PIN'in (geri dönmek için)<input id="fPin" type="password" inputmode="numeric" maxlength="8" required autocomplete="off"></label>
  <label class="ck" id="fPlayL" hidden><input type="checkbox" id="fPlay" checked>Ben de oynayacağım</label>
  <p class="err" id="lerr" role="alert"></p>
  <button class="p" id="go">Salona gir</button>
+ <button type="button" class="lnk" id="orgB">Organizatör girişi</button>
+ <div id="orgF" hidden><label>Organizatör kodu<input id="fOrg" type="password" maxlength="30" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button type="button" id="orgGo">Kodu onayla</button></div>
 </form></div>
 <style>
 #seat{position:fixed;inset:0;background:var(--table);overflow:hidden;display:grid;grid-template-rows:clamp(150px,calc(100dvh - 100vw - 128px),46dvh) auto auto auto auto minmax(0,1fr);justify-items:center;gap:5px;padding:env(safe-area-inset-top) 8px calc(6px + env(safe-area-inset-bottom))}
@@ -231,6 +233,14 @@ function pairRound(S){const M=stats(S),act=standings(S).filter(x=>!x.p.out).sort
 const BROKERS=window.SL_BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt','wss://test.mosquitto.org:8081/mqtt'];
 const enc=new TextEncoder(),dec=new TextDecoder(),hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const sha=async s=>hex(await crypto.subtle.digest('SHA-256',enc.encode(s)));
+/* Turnuva durumu yalnızca organizatörün gizli koduyla imzalanır; herkes açık anahtarla doğrular, imzasız turnuva açılmaz. */
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),EC={name:'ECDSA',namedCurve:'P-256'},SG={name:'ECDSA',hash:'SHA-256'};
+const org={pub:{kty:'EC',crv:'P-256',x:'ZvkbJaVuiFG9MLBmDMsaiy_yssZ5zPfs4viwFCgvNQ8',y:'TbYLJi426-urXGeLxWW156ZKd6oa0MYVaWH5Sgggxyg'},key:null,vk:null,
+  async vkey(){return this.vk=this.vk||await crypto.subtle.importKey('jwk',this.pub,EC,false,['verify'])},
+  async open(code){try{code=code.toUpperCase().replace(/[^A-Z0-9]/g,'');if(code.length!==20)return false;const k=await crypto.subtle.importKey('raw',enc.encode(code),'PBKDF2',false,['deriveBits']),d=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode('satrancligi-org-v1'),iterations:200000},k,256);
+    const s=await crypto.subtle.importKey('jwk',{...this.pub,d:b64(d).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'')},EC,false,['sign']),t=enc.encode('deneme');if(!await crypto.subtle.verify(SG,await this.vkey(),await crypto.subtle.sign(SG,s,t),t))return false;this.key=s;return true}catch(e){return false}},
+  async wrap(o){const s=JSON.stringify(o);return{s,g:b64(await crypto.subtle.sign(SG,this.key,enc.encode(s)))}},
+  async read(w){try{if(!w||typeof w.s!=='string'||!await crypto.subtle.verify(SG,await this.vkey(),ub(w.g),enc.encode(w.s)))return null;return JSON.parse(w.s)}catch(e){return null}}};
 const net={cs:[],key:null,base:'',on:null,up(){return this.cs.some(c=>c.connected)},
   async init(pass,on){this.close();this.on=on;const k=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveBits']);
     const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode('satrancligi-v1'),iterations:150000},k,512));
@@ -239,10 +249,11 @@ const net={cs:[],key:null,base:'',on:null,up(){return this.cs.some(c=>c.connecte
     for(const u of BROKERS){let c;try{c=mqtt.connect(u,{clientId:'sl'+hex(crypto.getRandomValues(new Uint8Array(8))),reconnectPeriod:3000,connectTimeout:9000,keepalive:30})}catch(e){continue}
       c.on('connect',()=>c.subscribe(this.base+'/#',{qos:0}));c.on('error',()=>{});c.on('message',(t,p,k)=>this.recv(t,p,k.retain));this.cs.push(c)}
     for(let i=0;i<60&&!this.up();i++)await new Promise(r=>setTimeout(r,200));if(!this.up()){this.close();throw new Error('net')}},
+  async state(S){if(!org.key||!this.key)return;const w=await org.wrap({...S,room:this.base});return this.pub('state',w,true)},
   async pub(path,o,retain){if(!this.key)return;const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},this.key,enc.encode(JSON.stringify(o)))),m=new Uint8Array(12+ct.length);m.set(iv);m.set(ct,12);
     for(const c of this.cs)if(c.connected)c.publish(this.base+'/'+path,m,{retain:!!retain,qos:0})},
   clear(path){for(const c of this.cs)if(c.connected)c.publish(this.base+'/'+path,'',{retain:true})},
-  async recv(t,p,ret){if(p.length<13||!this.key)return;try{const m=new Uint8Array(p),o=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:m.slice(0,12)},this.key,m.slice(12))));this.on&&this.on(t.slice(this.base.length+1),o,ret)}catch(e){if(e.name!=='OperationError')console.error(e)}},
+  async recv(t,p,ret){if(p.length<13||!this.key)return;try{const m=new Uint8Array(p),o=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:m.slice(0,12)},this.key,m.slice(12))));const ph=t.slice(this.base.length+1);if(ph==='state'){const q=await org.read(o);if(q&&q.room===this.base&&this.on)this.on(ph,q,ret)}else this.on&&this.on(ph,o,ret)}catch(e){if(e.name!=='OperationError')console.error(e)}},
   close(){for(const c of this.cs)try{c.end(true)}catch(e){}this.cs=[];this.key=null}};
 /* ===== 3D SALON ===== */
 const PATH={1:'M22.5 9a5 5 0 0 1 3.6 8.500c3 1.600 4.400 4.600 3.400 8 3.600 2.200 5.500 6 5.500 12.500H10c0-6.500 1.900-10.300 5.500-12.500-1-3.400.4-6.400 3.400-8A5 5 0 0 1 22.500 9z',
@@ -499,7 +510,7 @@ const BN='Deniz Elif Mert Zeynep Kerem Defne Emir Azra Yusuf Ecrin Eymen Nehir �
 function fillBots(){let i=0;while(S.players.filter(p=>!p.out).length<MAXP){const n=BN[i%BN.length]+(i>=BN.length?' 2':'');if(!S.players.some(p=>p.n===n))addP('b'+i+Math.random().toString(36).slice(2,5),n,1);i++;if(i>200)break}}
 
 /* --- durum yayını --- */
-function touch(){S.v++;S.now=hostNow();if(online())net.pub('state',S,true);onState()}
+function touch(){S.v++;S.now=hostNow();if(online())net.state(S);onState()}
 function ev(t){S.ev.push([hostNow(),t]);if(S.ev.length>5)S.ev.shift()}
 function save(){if(!S||!mode)return;try{localStorage.setItem('satrancligi',JSON.stringify({mode,me,pass,S,at:Date.now(),games:[...games.values()].map(g=>({t:g.t,m:g.m.join(' '),c:g.c,at:g.at,prs:g.prs,w:g.w,b:g.b}))}))}catch(e){}}
 function syncRound(){if(S.rounds.length===curR)return;curR=S.rounds.length;games=new Map();rd().forEach((p,t)=>{if(p.b)games.set(t,mkGame(curR,t,S.tc||600000,S.t0))});for(const[k,o]of Object.entries(stash)){const[r,t,x]=k.split('/');if(+r===curR&&games.has(+t))applyRec(games.get(+t),x,o)}stash={};seated=false;watch=null;sel=pend=ask=null;if(curR)snd('bell')}
@@ -690,7 +701,7 @@ function hallSync(){hall.live=!!S;camUI();{const L=S&&curR?rd():[],K=S?S.id+curR
 let k=0;const k_={};setInterval(()=>{k++;if(S&&!curBoot){if(isHost())hostTick();const c=cur();if(c&&(c.g.shown!==c.g.m.length||c.g.sig!==JSON.stringify([c.pr.res,c.g.w,c.g.b,c.g.told,c.g.prs]))){c.g.sig=JSON.stringify([c.pr.res,c.g.w,c.g.b,c.g.told,c.g.prs]);if(!pend)draw()}clocks();if(!c)hud();else if($('plB').classList.contains('need')&&c.x&&Date.now()-(c.g.nag||0)>4000){c.g.nag=Date.now();snd('nag');try{navigator.vibrate?.([60,60,60])}catch(e){}}
     if(k%20===0)save();
     if(online()&&k%3===0&&hall.mode==='man'&&!seated){const q=hall.pos(),l=k_.l;if(!l||Math.hypot(l.x-q.x,l.z-q.z)>.2||k%200===0){k_.l=q;net.pub('p/'+me.id,q)}}
-    if(online()){const m=mine();if(k%24===0){net.pub('j/'+me.id,{n:me.n});if(m&&!m.pr.res)pubRec(m.g,m.x)}if(isHost()&&k%36===0){S.now=hostNow();net.pub('state',S,true)}if(k%8===0)$('snd').style.outline=net.up()?'':'3px solid #d8283a'}}
+    if(online()){const m=mine();if(k%24===0){net.pub('j/'+me.id,{n:me.n});if(m&&!m.pr.res)pubRec(m.g,m.x)}if(isHost()&&k%36===0){S.now=hostNow();net.state(S)}if(k%8===0)$('snd').style.outline=net.up()?'':'3px solid #d8283a'}}
   if(S)for(const g of games.values())if(!rd()[g.t]?.res)g.lv=[left(g,0),left(g,1)];
   if(k%4===0||cur())hallSync()},250);
 addEventListener('pagehide',save);addEventListener('beforeunload',save);
@@ -699,12 +710,19 @@ addEventListener('pagehide',save);addEventListener('beforeunload',save);
 /* online yalnızca gerçek bir https adresinde çalışır: Claude kartı ve telefonda açılan dosya bağlantıya izin vermez */
 const noNet=/claude/.test(location.hostname)||location.origin==='null'&&location.protocol!=='file:'?'Online turnuva bu ekranda açılamaz, Claude dışarıya bağlantıya izin vermiyor. Oyunu GitHub adresinden açınca çalışır. Burada botlarla oynayabilirsin.':!(window.crypto&&crypto.subtle)?'Bu sayfa dosya olarak açılmış, online turnuva böyle çalışmaz. Dosyayı GitHub’a yükleyip https ile başlayan adresinden aç. Burada botlarla oynayabilirsin.':'';
 let make_=false;const seg=v=>{make_=v;$('mNew').setAttribute('aria-pressed',v);$('mJoin').setAttribute('aria-pressed',!v);$('fPlayL').hidden=!v;$('go').textContent=v?'Turnuvayı kur':'Salona gir';$('lerr').textContent=v?noNet:'';if(v&&!$('fRoom').value){const w='kale vezir fil piyon şah at mat rok tempo çatal'.split(' '),r=()=>w[Math.random()*w.length|0];$('fRoom').value=r()+'-'+(1000+Math.random()*9000|0)+'-'+r()+'-'+(10+Math.random()*90|0)}};
+/* organizatör: kodu olmayan "Turnuva kur" bölümünü görmez, görse de turnuvası kabul edilmez */
+function orgUI(){const on=!!org.key;$('segs').hidden=!on;$('orgF').hidden=true;$('orgB').textContent=on?'Bu telefonda organizatörlüğü kapat':'Organizatör girişi';if(!on&&make_)seg(false)}
+const orgStore=v=>{try{v===undefined?0:v===null?localStorage.removeItem('sl_org'):localStorage.setItem('sl_org',v);return localStorage.getItem('sl_org')}catch(e){return null}};
+$('orgB').onclick=()=>{if(org.key){org.key=null;orgStore(null);$('fOrg').value='';orgUI();return}if(noNet){$('lerr').textContent=noNet;return}$('orgF').hidden=!$('orgF').hidden;if(!$('orgF').hidden)$('fOrg').focus()};
+$('orgGo').onclick=async()=>{const v=$('fOrg').value;$('orgGo').disabled=true;const ok=await org.open(v);$('orgGo').disabled=false;if(!ok){$('lerr').textContent='Kod yanlış. Harfleri kontrol et.';return}orgStore(v);$('fOrg').value='';$('lerr').textContent='';orgUI();seg(true)};
+$('fOrg').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('orgGo').click()}};
+{const v=orgStore();if(v&&!noNet)org.open(v).then(orgUI)}
 $('mNew').onclick=()=>seg(true);$('mJoin').onclick=()=>seg(false);
 function enter(){msgs=[];hall.zone=null;hall.place('all');setCam('man');$('login').hidden=true;$('lerr').textContent='';lastV=-1;try{navigator.wakeLock?.request('screen').catch(()=>{})}catch(e){}onState();hallSync();save()}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S)try{navigator.wakeLock?.request('screen').catch(()=>{})}catch(e){}});
 $('solo').onclick=()=>{mode='solo';off=0;fast=false;curR=0;me={id:'ben',n:$('fName').value.trim()||'Sen'};S=mk('ben',5);addP('ben',me.n);fillBots();enter();panel('adm')};
 $('lf').onsubmit=async e=>{e.preventDefault();const n=$('fName').value.trim(),p=$('fRoom').value.trim().toLocaleLowerCase('tr'),pin=$('fPin').value.trim(),E=m=>{$('lerr').textContent=m;$('go').disabled=false;net.close();S=null;mode=null;curBoot=false};
-  if(noNet)return E(noNet);if(!n||!p||!pin)return;if(make_&&p.length<8)return E('Turnuva şifresi en az 8 karakter olsun.');$('go').disabled=true;$('lerr').textContent='Bağlanıyor…';
+  if(noNet)return E(noNet);if(!n||!p||!pin)return;if(make_&&!org.key)return E('Turnuvayı sadece organizatör kurabilir.');if(make_&&p.length<8)return E('Turnuva şifresi en az 8 karakter olsun.');$('go').disabled=true;$('lerr').textContent='Bağlanıyor…';
   try{me={id:(await sha(p+'|'+n.toLocaleLowerCase('tr')+'|'+pin)).slice(0,10),n};pass=p;S=null;off=null;stash={};curR=0;games=new Map();fast=false;curBoot=true;mode='net';await net.init(p,onMsg)}catch(x){console.error(x);return E(x.message==='lib'?'Bağlantı dosyası yüklenemedi. İnternetini kontrol edip tekrar dene.':'Online sunuculara ulaşamadım. Wi-Fi kullanıyorsan mobil veriye geç (ya da tersi) ve tekrar dene.')}
   const wait=ms=>new Promise(r=>setTimeout(r,ms));for(let i=0;i<(make_?12:50)&&!S;i++)await wait(250);
   let old;try{old=JSON.parse(localStorage.getItem('satrancligi'))}catch(x){}
@@ -712,6 +730,7 @@ $('lf').onsubmit=async e=>{e.preventDefault();const n=$('fName').value.trim(),p=
     if(!S||S.phase==='end'){S=old&&old.mode==='net'&&old.S.host===me.id&&old.pass===p&&old.S.phase!=='end'?old.S:null;if(!S){S=mk(me.id,5);if($('fPlay').checked)addP(me.id,n)}}}
   else{if(!S)return E('Bu şifreyle açık bir turnuva bulamadım. Şifreyi kontrol et, organizatör salonu açmış olmalı.');
     if(S.host!==me.id){for(let i=0;i<40&&!S.players.some(q=>q.id===me.id);i++){if(S.rej[me.id])return E(S.rej[me.id]);if(i%8===0)net.pub('j/'+me.id,{n});await wait(250)}if(!S.players.some(q=>q.id===me.id))return E(S.phase==='end'?'Bu turnuva bitmiş.':'Organizatör şu an bağlı değil, biraz sonra tekrar dene.')}}
+  if(S.host===me.id&&!org.key)return E('Bu turnuvayı yönetmek için önce Organizatör girişi yap.');
   $('go').disabled=false;curBoot=false;if(S.host===me.id){off=0;if(old&&old.pass===p&&old.S&&old.S.id===S.id&&old.S.v>S.v)S=old.S}
   net.pub('j/'+me.id,{n});const og=old&&old.S&&old.S.id===S.id&&old.S.rounds.length===S.rounds.length?old.games:[];syncRound();for(const o of og)restore(o);S.host===me.id?(enter(),touch()):enter();if(S.host===me.id&&S.phase==='lobby')panel('adm')};
 /* --- ödül töreni --- */
@@ -720,7 +739,7 @@ let cerT=[];function ceremony(){if(!S||S.phase!=='end')return;closeM();closeChat
 function cerStop(){cerT.forEach(clearTimeout);cerT=[];$('cer').hidden=true;hall.podiumClear()}
 function restore(o){const g=games.get(o.t);if(!g)return;const L=o.m?o.m.split(' '):[];if(L.length>=g.m.length&&g.m.every((m,i)=>m===L[i])){for(const u of L.slice(g.m.length))play(g,u);g.c=o.c;g.at=o.at;g.prs=o.prs??g.m.length}for(const x of'wb')if((o[x].n||0)>(g[x].n||0))g[x]=o[x]}
 function resumeBtn(){let o;try{o=JSON.parse(localStorage.getItem('satrancligi'))}catch(e){}const ok=o&&o.S&&o.S.phase!=='end';$('resume').hidden=!ok;if(!ok)return;
-  $('resume').onclick=()=>{if(o.mode==='net'){seg(o.S.host===o.me.id);$('fName').value=o.me.n;$('fRoom').value=o.pass;$('fPin').focus();$('lerr').textContent='PIN’ini yazıp gir, kaldığın yerden sürer.';return}
+  $('resume').onclick=()=>{if(o.mode==='net'){seg(o.S.host===o.me.id&&!!org.key);$('fName').value=o.me.n;$('fRoom').value=o.pass;$('fPin').focus();$('lerr').textContent='PIN’ini yazıp gir, kaldığın yerden sürer.';return}
     mode='solo';off=0;me=o.me;S=o.S;curR=0;const d=Date.now()-o.at;S.t0+=d;syncRound();for(const g of o.games){g.at+=d;restore(g)}nextEv=Date.now()+30000;enter()}}
 seg(false);resumeBtn();hallSync();
 }
